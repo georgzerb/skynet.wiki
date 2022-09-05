@@ -1,12 +1,25 @@
 # Kubernetes Cluster Setup
 
 ***
-Reference: https://coralogix.com/blog/elasticsearch-logstash-kibana-on-kubernetes/
+Reference: https://phoenixnap.com/kb/how-to-install-kubernetes-on-centos
 ***
 
-# Elasticsearch Deployment
+### Configure Kubernetes Repository
+Kubernetes packages are not available from official CentOS 7 repositories. This step needs to be performed on the Master Node, and each Worker Node you plan on utilizing for your container setup. Enter the following command to retrieve the Kubernetes repositories.
+```
+cat <<EOF > /etc/yum.repos.d/kubernetes.repo
+[kubernetes]
+name=Kubernetes
+baseurl=https://packages.cloud.google.com/yum/repos/kubernetes-el7-x86_64
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://packages.cloud.google.com/yum/doc/yum-key.gpg https://packages.cloud.google.com/yum/doc/rpm-package-key.gpg
+EOF
+```
+For the deployment name use "es-manual" or simply "elasticsearch".
 
-### Create Elasticsearch deployment
+The name may be chosen freely, b### Create Elasticsearch deployment
 Create the deployment with the following command
 ```
 kubectl create deployment <elasticsearch deployment name> --image elasticsearch:7.8.0
@@ -14,6 +27,11 @@ kubectl create deployment <elasticsearch deployment name> --image elasticsearch:
 For the deployment name use "es-manual" or simply "elasticsearch".
 
 The name may be chosen freely, but should be the same as used in the configuration file for Logstash ("logstash_config_map.yaml") for the output.elasticsearch.hosts value.
+
+### Verify deployment
+Check if the deployment was created successfully.
+```
+kubectl get deploymeut should be the same as used in the configuration file for Logstash ("logstash_config_map.yaml") for the output.elasticsearch.hosts value.
 
 ### Verify deployment
 Check if the deployment was created successfully.
