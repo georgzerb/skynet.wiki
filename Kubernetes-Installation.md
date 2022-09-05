@@ -4,6 +4,8 @@
 Reference: https://phoenixnap.com/kb/how-to-install-kubernetes-on-centos
 ***
 
+# Steps for Installing Kubernetes on CentOS 7
+
 ### Configure Kubernetes Repository
 Kubernetes packages are not available from official CentOS 7 repositories. This step needs to be performed on the Master Node, and each Worker Node you plan on utilizing for your container setup. Enter the following command to retrieve the Kubernetes repositories.
 ```
@@ -17,123 +19,119 @@ repo_gpgcheck=1
 gpgkey=https://packages.cloud.google.com/yum/doc/yum-key.gpg https://packages.cloud.google.com/yum/doc/rpm-package-key.gpg
 EOF
 ```
-For the deployment name use "es-manual" or simply "elasticsearch".
 
-The name may be chosen freely, b### Create Elasticsearch deployment
-Create the deployment with the following command
+### Install kubelet, kubeadm, and kubectl
 ```
-kubectl create deployment <elasticsearch deployment name> --image elasticsearch:7.8.0
-```
-For the deployment name use "es-manual" or simply "elasticsearch".
-
-The name may be chosen freely, but should be the same as used in the configuration file for Logstash ("logstash_config_map.yaml") for the output.elasticsearch.hosts value.
-
-### Verify deployment
-Check if the deployment was created successfully.
-```
-kubectl get deploymeut should be the same as used in the configuration file for Logstash ("logstash_config_map.yaml") for the output.elasticsearch.hosts value.
-
-### Verify deployment
-Check if the deployment was created successfully.
-```
-kubectl get deployments
+sudo yum install -y kubelet-1.19.7 kubectl-1.19.7 kubeadm-1.19.7
 ```
 
-Check if the pods are running.
+### Set Hostname on Nodes
+On master node 
 ```
-kubectl get pods
-```
-
-### Troubleshooting
-If the pod crashes edit the deployment and add the discovery type field as shown below.
-```
-kubectl edit deployment <elasticsearch deployment name>
-```
-```
-      containers:
-      - env:
-        - name: discovery.type
-          value: single-node
-        image: elasticsearch:7.8.0
-        imagePullPolicy: IfNotPresent
-        name: elasticsearch
-        resources: {}
-        terminationMessagePath: /dev/termination-log
-        terminationMessagePolicy: File
-      dnsPolicy: ClusterFirst
-      ...
-
-```
-### Expose Elasticsearch internally
-Expose the deployment by creating an internal service.
-```
-kubectl expose deployment <elasticsearch deployment name> --port 9200
+sudo hostnamectl set-hostname master-node
 ```
 
-The redis cluster is accessible at "_elasticsearch_deployment name_.default.svc.cluster.local:9200"
-
-# Kibana Deployment
-
-### Create Kibana deployment
-Create the deployment with the following command
+On each worker node 
 ```
-kubectl create deployment <kibana deployment name> --image kibana:7.8.0
-```
-For the deployment name use "kib-manual" or simply "kibana".
-
-### Discovery of ElasticSearch 
-Like with the Elasticsearch instance, our Kibana instance isn’t going to work straight away. The reason for this is that it doesn’t know where the Elasticsearch instance is running. By default, it will be trying to connect using the URL http://elasticsearch:9200. 
-
-We set the elastic search URL as an environment variable.
-```
-kubectl set env deployments/<kibana deployment name> ELASTICSEARCH_HOSTS=http://<elasticsearch deployment name>.default.svc.cluster.local:9200
-```
-### Expose Kibana internally
-Expose the deployment as internal service.
-```
-kubectl expose deployment <kibana deployment name> --port 5601
+sudo hostnamectl set-hostname worker-node<node_number> # Where <node_number> the number of each node (worker-node1, worker-node2, worker-node3 ...)
 ```
 
-***
-**Note**: the name of the kibana deployment is also used in the Ingress configuration, see [[Kubernetes AWS Ingress installation|Kubernetes-AWS-Ingress-installation]].
-***
+In this example, the master node is now named master-node, while the worker nodes are 
+named "worker-node<node_number>" (worker-node1, worker-node2, worker-node3 ...).
 
-### Kibana and index patterns
-The first time after deployment when Kibana is opened it may ask to define at least one index pattern. Defining a pattern consists of two steps
+### Make a host entry or DNS record to resolve the hostname for all nodes
 
-1. define a pattern
-2. define a time filter
-
-In the first step a simple '\*' will do as a pattern. In the second step '@timestamp' can be selected as a filter.
-
-The patterns and time filters defined can be viewed by selecting _Stack Management_ in the hamburger menu, followed by _Index Patterns_.
-
-# Logstash Deployment
-
-### Create Logstash deployment
-Before creating the logstash deployment first apply the configuration map
+On each node run: 
 ```
-kubectl apply -f logstash_config_map.yaml
+sudo vi /etc/hosts
 ```
 
-For the Logstash deployment the name of the deployment may be chosen freely. Typically the name is set to "log-manual" or simply "logstash". If set to a value other than the default one the name should be modified at several places in the deployment file "logstash_deployment.yaml".
+With the entry:
+```
+192.168.x.xxx master-node
+192.168.x.xxx worker-node1
+192.168.x.xxx worker-node2
+192.168.x.xxx worker-node3
+192.168.x.xxx worker-node4
+```
+Where we map each Node Name to the Node's IP
 
-Create the logstash deployment with the following command
+### Disable Firewall
+On each Node run
 ```
-kubectl apply –f logstash_deployment.yaml
-```
-
-Check if the pod "_logstash deployment name_-xxxxx" is running.
-```
-kubectl get pods
+sudo systemctl stop firewalld.service
 ```
 
-Check the logs of the logstash pod.
+### Update Iptables Settings
 ```
-kubectl logs deployment/<logstash deployment name>
+sudo su
+sudo cat <<EOF > /etc/sysctl.d/k8s.conf
+net.bridge.bridge-nf-call-ip6tables = 1
+net.bridge.bridge-nf-call-iptables = 1
+EOF
+sudo sysctl --system
 ```
 
-***
-**Note**: You may notice errors stating there are “No Available Connections” to the Elasticsearch instance endpoint with the URL http://elasticsearch:9200/. This comes from some default configuration within the Docker Image, but does not affect our pipeline, so can be ignored in this case.
-***
+### Disable SELinux
+The containers need to access the host filesystem. SELinux needs to be set to permissive mode, which effectively disables its security functions.
 
+Run:
+```
+sudo setenforce 0
+sudo sed -i ‘s/^SELINUX=enforcing$/SELINUX=permissive/’ /etc/selinux/config
+```
+
+### Disable SWAP
+Lastly, we need to disable SWAP to enable the kubelet to work properly:
+
+Run:
+```
+sudo sed -i '/swap/d' /etc/fstab
+sudo swapoff -a
+```
+
+# How to Deploy a Kubernetes Cluster
+
+### Create Cluster with kubeadm
+
+Run:
+```
+sudo kubeadm init --pod-network-cidr=10.244.0.0/16
+```
+
+### Manage Cluster as Regular User
+
+Run:
+```
+mkdir -p $HOME/.kube
+sudo cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
+sudo chown $(id -u):$(id -g) $HOME/.kube/config
+```
+
+### Set Up Pod Network
+
+Run:
+```
+sudo kubectl apply -f https://raw.githubusercontent.com/coreos/flannel/master/Documentation/kube-flannel.yml
+```
+
+### Check Status of Cluster
+
+```
+kubectl get nodes
+```
+
+Once a pod network has been installed, you can confirm that it is working by checking that the CoreDNS pod is running by typing:
+
+```
+kubectl get pods --all-namespaces
+```
+
+### Join Worker Node to Cluster
+Use the kubeadm join command on each worker node to connect it to the cluster.
+
+```
+kubeadm join --discovery-token cfgrty.1234567890jyrfgd --discovery-token-ca-cert-hash sha256:1234..cdef 1.2.3.4:6443
+```
+
+Replace the codes with the ones from your master server. Repeat this action for each worker node on your cluster.
