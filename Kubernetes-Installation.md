@@ -1,6 +1,4 @@
-# AWS/K8S Cluster Setup
-
-![Overview](https://github.com/Sendrato/aws-kubernetes/blob/main/media/Architecture%20Overview.png)
+# Kubernetes Cluster Setup
 
 # Install Amazon CLI (AWS)
 
