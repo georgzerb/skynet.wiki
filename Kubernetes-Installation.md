@@ -1,59 +1,121 @@
 # Kubernetes Cluster Setup
 
-# Install Amazon CLI (AWS)
+***
+Reference: https://coralogix.com/blog/elasticsearch-logstash-kibana-on-kubernetes/
+***
 
-_goto_: [[AWS-Command Line Interface|AWS-Command-Line-Interface]]
+# Elasticsearch Deployment
 
-# KOPS setup
+### Create Elasticsearch deployment
+Create the deployment with the following command
+```
+kubectl create deployment <elasticsearch deployment name> --image elasticsearch:7.8.0
+```
+For the deployment name use "es-manual" or simply "elasticsearch".
 
-KOPS can be installed on a machine external to the cluster, e.g. a Digital Ocean Droplet, or on a local system. For new users KOPS first has to be downloaded and installed. The very first user also needs to add a user and associated policies. The steps for the configuration are described in 
+The name may be chosen freely, but should be the same as used in the configuration file for Logstash ("logstash_config_map.yaml") for the output.elasticsearch.hosts value.
 
-_goto_: [[KOPS Manual|KOPS-Manual]]
+### Verify deployment
+Check if the deployment was created successfully.
+```
+kubectl get deployments
+```
 
-Once KOPS has been installed and configured the Kubernetes cluster can be installed on AWS. The details on how to do this are described in the document from the link below. As stated there the preferred way is to use the scripts provided in the _kops_-subdirectory of the aws-kubernetes repository.
+Check if the pods are running.
+```
+kubectl get pods
+```
 
-_goto_: [[KOPS Kubernetes install on AWS|KOPS-Kubernetes-AWS-installation]]
+### Troubleshooting
+If the pod crashes edit the deployment and add the discovery type field as shown below.
+```
+kubectl edit deployment <elasticsearch deployment name>
+```
+```
+      containers:
+      - env:
+        - name: discovery.type
+          value: single-node
+        image: elasticsearch:7.8.0
+        imagePullPolicy: IfNotPresent
+        name: elasticsearch
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      ...
 
-(reference: https://kops.sigs.k8s.io/getting_started/aws/)
+```
+### Expose Elasticsearch internally
+Expose the deployment by creating an internal service.
+```
+kubectl expose deployment <elasticsearch deployment name> --port 9200
+```
 
-# Kubernetes setup
+The redis cluster is accessible at "_elasticsearch_deployment name_.default.svc.cluster.local:9200"
 
-[[Install Kubernetes|KOPS-Kubernetes-AWS-installation]]
+# Kibana Deployment
 
-The created nodes can now also be found in the AWS UI (NOTE: make sure that the correct region is set, otherwise you won't see the nodes):
+### Create Kibana deployment
+Create the deployment with the following command
+```
+kubectl create deployment <kibana deployment name> --image kibana:7.8.0
+```
+For the deployment name use "kib-manual" or simply "kibana".
 
-https://eu-central-1.console.aws.amazon.com/ec2/v2/home?region=eu-central-1#Instances:
+### Discovery of ElasticSearch 
+Like with the Elasticsearch instance, our Kibana instance isn’t going to work straight away. The reason for this is that it doesn’t know where the Elasticsearch instance is running. By default, it will be trying to connect using the URL http://elasticsearch:9200. 
 
+We set the elastic search URL as an environment variable.
+```
+kubectl set env deployments/<kibana deployment name> ELASTICSEARCH_HOSTS=http://<elasticsearch deployment name>.default.svc.cluster.local:9200
+```
+### Expose Kibana internally
+Expose the deployment as internal service.
+```
+kubectl expose deployment <kibana deployment name> --port 5601
+```
 
-# Install MongoDB
+***
+**Note**: the name of the kibana deployment is also used in the Ingress configuration, see [[Kubernetes AWS Ingress installation|Kubernetes-AWS-Ingress-installation]].
+***
 
-[[Install MongoDB|Kubernetes-AWS-mongoDB-installation]]
+### Kibana and index patterns
+The first time after deployment when Kibana is opened it may ask to define at least one index pattern. Defining a pattern consists of two steps
 
-# Install Navajo
+1. define a pattern
+2. define a time filter
 
-[[Setup Navajo Pods|Setup-Navajo]]
+In the first step a simple '\*' will do as a pattern. In the second step '@timestamp' can be selected as a filter.
 
-# Accessing Logging Information
+The patterns and time filters defined can be viewed by selecting _Stack Management_ in the hamburger menu, followed by _Index Patterns_.
 
-[[The Logging System in Production]]
+# Logstash Deployment
 
-# FAQ
+### Create Logstash deployment
+Before creating the logstash deployment first apply the configuration map
+```
+kubectl apply -f logstash_config_map.yaml
+```
 
-[Amazon Elastic Kubernetes Service (EKS)](https://aws.amazon.com/eks/)
+For the Logstash deployment the name of the deployment may be chosen freely. Typically the name is set to "log-manual" or simply "logstash". If set to a value other than the default one the name should be modified at several places in the deployment file "logstash_deployment.yaml".
 
-https://www.itonaut.com/2018/11/21/authenticate-via-additional-iam-users-or-roles-in-aws-eks-kubernetes-cluster/
+Create the logstash deployment with the following command
+```
+kubectl apply –f logstash_deployment.yaml
+```
 
-[Difference between EBS and S3](http://www.differencebetween.net/technology/internet/difference-between-amazon-s3-and-amazon-ebs/)
+Check if the pod "_logstash deployment name_-xxxxx" is running.
+```
+kubectl get pods
+```
 
-[Setting up Mongo on K8S/AWS](https://github.com/1CloudHub/k8s-mongodb)
+Check the logs of the logstash pod.
+```
+kubectl logs deployment/<logstash deployment name>
+```
 
-https://medium.com/geekculture/installing-mongodb-on-kubernetes-with-replica-sets-and-no-mongodb-operator-ed8d7f3bb2d1
-
-[Converting EBS/ext4 into XFS filesystem](https://serverfault.com/questions/340021/converting-amazon-ec2-ext4-ebs-volume-into-xfs-filesystem)
-
-[XFS in AWS](https://www.kolkataonweb.com/code-bank/miscellaneous/xfs-in-aws-ec2-for-mongodb-the-easy-way/)
-
-[Terraform](https://aymen-segni.com/index.php/2020/04/19/deploy-kubernetes-aws-k8s-cluster-with-terraform-and-kops/)
-
-[Helm](https://helm.sh/docs/intro/quickstart/)
+***
+**Note**: You may notice errors stating there are “No Available Connections” to the Elasticsearch instance endpoint with the URL http://elasticsearch:9200/. This comes from some default configuration within the Docker Image, but does not affect our pipeline, so can be ignored in this case.
+***
 
